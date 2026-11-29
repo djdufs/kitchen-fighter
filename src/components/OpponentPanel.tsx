@@ -1,7 +1,10 @@
+import { useState } from 'react'
+import { isSeasoningIngredient } from '../data/gameData'
 import { useClient, useGameState } from '../game/store'
 import { IngredientCard } from './cards'
 import { DishCard } from './cards'
 import { PlayerAvatar, TokenBadge } from './PlayerAvatar'
+import { DishDetailModal } from './overlays'
 
 export function SpeechBubble({ text, align = 'left' }: { text: string; align?: 'left' | 'right' }) {
   return (
@@ -21,14 +24,20 @@ export function OpponentPanel({ id }: { id: number }) {
   const client = useClient()
   const p = state.players[id]
   const pending = state.pending
-  const pickTarget = pending?.step === 'target'
+  const hasSeasoning = p.tray.some((t) => isSeasoningIngredient(t.name))
+  const pickTarget = pending?.step === 'target' && (pending.kind !== 'msg-bomb' || hasSeasoning)
   const pickMaterial = pending?.step === 'target-material' && pending.targetId === id
   const active = state.turnPlayerId === id
-  const known = (p.dishKnownByHuman && p.dishId) || (state.dishesRevealed && p.dishId)
+  // 요리는 심사 중에만 보드 위에서 앞면. 음식 평론가로 확인한 요리는 뒷면 유지 + 클릭해서 다시 보기
+  const revealed = !!state.dishesRevealed && !!p.dishId
+  const remembered = !revealed && p.dishKnownByHuman && !!p.dishId
+  const [dishOpen, setDishOpen] = useState(false)
+  const bombCount = p.tray.filter((t) => t.attached.includes('msg-bomb')).length
   const value = numberOrNull(p.tray.length)
 
   return (
     <div
+      data-player-id={id}
       onClick={pickTarget ? () => client.pickTarget(id) : undefined}
       className={`relative rounded-2xl border-2 bg-cream-light/85 p-1.5 shadow-[0_2px_6px_rgba(60,31,13,0.18)] transition ${
         pickTarget ? 'cursor-pointer border-gold ring-2 ring-gold/70 ring-pick hover:bg-cream' : 'border-cocoa/20'
@@ -46,14 +55,20 @@ export function OpponentPanel({ id }: { id: number }) {
       </div>
 
       <div className="mt-1 flex items-start gap-1.5">
-        <div className="w-[84px] shrink-0">
+        <div className="relative w-[84px] shrink-0">
           <DishCard
             dishId={p.dishId}
-            faceUp={!!known}
-            msgBomb={p.msgBomb}
+            faceUp={revealed}
+            msgBomb={bombCount}
             msgPlus={p.msgPlus}
-            label={known ? undefined : '요리'}
+            label={revealed ? undefined : '요리'}
+            onClick={remembered ? () => setDishOpen(true) : undefined}
           />
+          {remembered && (
+            <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-gold px-1 text-[8px] font-bold text-cocoa-dark shadow">
+              🔍 확인한 요리
+            </span>
+          )}
         </div>
         <div className="flex min-h-[56px] flex-1 flex-wrap content-start gap-1">
           {p.tray.length === 0 && (
@@ -61,16 +76,21 @@ export function OpponentPanel({ id }: { id: number }) {
               급식판 비어 있음
             </div>
           )}
-          {p.tray.map((entry) => (
-            <IngredientCard
-              key={entry.uid}
-              name={entry.name}
-              size="xs"
-              attached={entry.attached}
-              selectable={pickMaterial}
-              onClick={pickMaterial ? () => client.pickTargetMaterial(entry.uid) : undefined}
-            />
-          ))}
+          {p.tray.map((entry) => {
+            // MSG 폭발은 조미료 카드만 선택 가능
+            const selectable =
+              pickMaterial && (pending?.kind !== 'msg-bomb' || isSeasoningIngredient(entry.name))
+            return (
+              <IngredientCard
+                key={entry.uid}
+                name={entry.name}
+                size="xs"
+                attached={entry.attached}
+                selectable={selectable}
+                onClick={selectable ? () => client.pickTargetMaterial(entry.uid) : undefined}
+              />
+            )
+          })}
         </div>
       </div>
 
@@ -81,6 +101,8 @@ export function OpponentPanel({ id }: { id: number }) {
           <span className="chip bg-cocoa/10 text-cocoa/70">재료 {value}</span>
         </span>
       </div>
+
+      <DishDetailModal dishId={dishOpen ? p.dishId : null} onClose={() => setDishOpen(false)} ownerName={p.name} />
     </div>
   )
 }

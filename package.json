@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
     "build:pages": "GITHUB_PAGES=1 npm run build",
     "preview": "vite preview",
     "sim": "npx tsx scripts/simulate.ts"

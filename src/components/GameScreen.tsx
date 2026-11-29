@@ -13,6 +13,7 @@ import {
   RulebookModal,
   ScoringOverlay,
   SetIntroOverlay,
+  TradeRequestOverlay,
 } from './overlays'
 
 export function GameScreen() {
@@ -88,6 +89,7 @@ export function GameScreen() {
       <ScoringOverlay />
       <GameOverOverlay />
       <PeekOverlay />
+      <TradeRequestOverlay />
       <RulebookModal open={rulebook} onClose={() => setRulebook(false)} />
       <CookbookModal open={cookbook} onClose={() => setCookbook(false)} />
       <LogDrawer open={logOpen} onClose={() => setLogOpen(false)} />

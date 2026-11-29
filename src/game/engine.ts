@@ -7,6 +7,7 @@ import {
   ROUNDS_PER_DISH,
   SETS_PER_GAME,
   ingredientValue,
+  isSeasoningIngredient,
   type IngredientName,
   type ItemKind,
 } from '../data/gameData'
@@ -91,6 +92,8 @@ export class GameEngine {
   private beliefs: Beliefs = {}
   private introTimer: ReturnType<typeof setInterval> | null = null
   private afkTimer: ReturnType<typeof setTimeout> | null = null
+  /** 커피의 여유: 교환 상대의 선택 대기 타이머 */
+  private tradeTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private versionCounter = 0
   private snapVersion = -1
@@ -159,9 +162,17 @@ export class GameEngine {
     }
   }
 
+  private clearTrade() {
+    if (this.tradeTimer) {
+      clearTimeout(this.tradeTimer)
+      this.tradeTimer = null
+    }
+  }
+
   dispose() {
     this.disposed = true
     this.clearAfk()
+    this.clearTrade()
     this.timers.forEach((t) => clearTimeout(t))
     this.timers.clear()
     if (this.introTimer) clearInterval(this.introTimer)
@@ -221,7 +232,6 @@ export class GameEngine {
       dishKnownByHuman: false,
       tokens: 0,
       msgPlus: 0,
-      msgBomb: 0,
       skipNextTurn: false,
       speech: null,
       setScore: null,
@@ -364,7 +374,6 @@ export class GameEngine {
       dishId: picked[i]?.id ?? null,
       dishKnownByHuman: p.isHuman,
       msgPlus: 0,
-      msgBomb: 0,
       skipNextTurn: false,
       speech: null,
       setScore: null,
@@ -379,8 +388,8 @@ export class GameEngine {
 
     st.stage = 'set-intro'
     st.dishesRevealed = true
-    st.revealSeconds = 5
-    this.log(`세트 ${st.setIndex + 1} 시작 — 요리 4장이 공개됩니다. 5초 안에 외우세요!`, 'score')
+    st.revealSeconds = 10
+    this.log(`세트 ${st.setIndex + 1} 시작 — 요리 4장이 10초 동안 공개됩니다. 상대 요리를 외워두세요!`, 'score')
     this.touch()
 
     if (this.introTimer) clearInterval(this.introTimer)
@@ -420,7 +429,7 @@ export class GameEngine {
     if (this.introTimer) clearInterval(this.introTimer)
     this.state.dishesRevealed = false
     this.state.revealSeconds = 0
-    this.log('요리가 모두 뒤집혔습니다. 이제 기억으로 승부하세요.', 'info')
+    this.log('상대 요리가 모두 뒤집혔습니다. 내 요리는 계속 앞면으로 확인할 수 있어요.', 'info')
     this.touch()
     this.after(900, () => this.startRound())
   }
@@ -671,6 +680,18 @@ export class GameEngine {
         this.touch()
         return
       }
+      case 'msg-bomb': {
+        const hasSeasoning = st.players.some(
+          (p) => p.id !== playerId && p.tray.some((t) => isSeasoningIngredient(t.name)),
+        )
+        if (!hasSeasoning) {
+          this.log('MSG 폭발: 상대 급식판에 조미료 재료가 없습니다.', 'bad')
+          return
+        }
+        st.pending = { kind, step: 'target', actorId: playerId, targetId: null, ownUid: null }
+        this.touch()
+        return
+      }
       case 'coffee-break': {
         const hasTarget = st.players.some((p) => p.id !== playerId && p.tray.length > 0)
         if (me.tray.length === 0 || !hasTarget) {
@@ -691,6 +712,8 @@ export class GameEngine {
   actCancel(playerId: number) {
     const pending = this.state.pending
     if (!pending || pending.actorId !== playerId) return
+    // 커피의 여유: 상대의 선택을 기다리는 중에는 취소 불가 (타임아웃 시 자동 교환)
+    if (pending.step === 'target-give') return
     this.state.pending = null
     this.resetAfk(playerId)
     this.touch()
@@ -710,9 +733,9 @@ export class GameEngine {
     }
     switch (pending.kind) {
       case 'msg-bomb': {
-        this.consumeItem(playerId, item)
-        this.applyMsgBomb(playerId, targetId)
-        st.pending = null
+        // 상대 급식판의 조미료 카드를 골라 폭발시킨다 (2단계: 상대 → 조미료 카드)
+        if (!target.tray.some((t) => isSeasoningIngredient(t.name))) return
+        st.pending = { ...pending, targetId, step: 'target-material' }
         break
       }
       case 'food-critic': {
@@ -769,8 +792,17 @@ export class GameEngine {
       this.applyUltimate(playerId, uid)
       st.pending = null
     } else if (pending.kind === 'coffee-break' && pending.step === 'own-material') {
-      if (!me.tray.some((t) => t.uid === uid)) return
-      st.pending = { ...pending, ownUid: uid, step: 'target-material' }
+      if (!me.tray.some((t) => t.uid === uid) || pending.targetId === null) return
+      // 아이템 사용자가 낼 재료를 고르면 아이템을 소모하고 상대의 선택을 기다린다
+      this.consumeItem(playerId, item)
+      const target = this.player(pending.targetId)
+      st.pending = { ...pending, ownUid: uid, step: 'target-give' }
+      if (target.controller === 'ai') {
+        this.resolveTrade(target.id)
+      } else {
+        this.beginTradeWait(target.id)
+        this.touch()
+      }
     }
     this.resetAfk(playerId)
     this.touch()
@@ -788,19 +820,86 @@ export class GameEngine {
       return
     }
     const target = this.player(pending.targetId)
-    if (!target.tray.some((t) => t.uid === uid)) return
-    if (pending.kind === 'market-research') {
+    const chosen = target.tray.find((t) => t.uid === uid)
+    if (!chosen) return
+    if (pending.kind === 'msg-bomb') {
+      if (!isSeasoningIngredient(chosen.name) || chosen.attached.includes('msg-bomb')) return
+      this.consumeItem(playerId, item)
+      this.applyMsgBomb(playerId, target.id, uid)
+      st.pending = null
+    } else if (pending.kind === 'market-research') {
       this.consumeItem(playerId, item)
       this.applySteal(playerId, target.id, uid)
-      st.pending = null
-    } else if (pending.kind === 'coffee-break') {
-      if (pending.ownUid === null) return
-      this.consumeItem(playerId, item)
-      this.applySwap(playerId, target.id, pending.ownUid, uid)
       st.pending = null
     }
     this.resetAfk(playerId)
     this.touch()
+  }
+
+  /** 커피의 여유: 교환 상대가 자기 급식판에서 낼 재료 1장을 제출 */
+  actTradeGive(playerId: number, uid: number) {
+    const pending = this.state.pending
+    if (!pending || pending.kind !== 'coffee-break' || pending.step !== 'target-give') return
+    if (pending.targetId !== playerId || pending.ownUid === null) return
+    const target = this.player(playerId)
+    if (!target.tray.some((t) => t.uid === uid)) return
+    this.resolveTrade(playerId, uid)
+  }
+
+  /** 교환을 확정한다: targetUid가 없으면 상대에게 가장 불리한 재료를 자동 선택 */
+  private resolveTrade(targetId: number, targetUid?: number) {
+    const pending = this.state.pending
+    if (!pending || pending.kind !== 'coffee-break' || pending.step !== 'target-give') return
+    if (pending.targetId !== targetId || pending.ownUid === null) return
+    const chosen = targetUid !== undefined ? this.player(targetId).tray.find((t) => t.uid === targetUid) : this.worstCard(targetId)
+    if (!chosen) {
+      this.state.pending = null
+      this.clearTrade()
+      this.touch()
+      return
+    }
+    this.applySwap(pending.actorId, targetId, pending.ownUid, chosen.uid)
+    this.state.pending = null
+    this.clearTrade()
+    this.touch()
+    this.continueAfterTrade(pending.actorId)
+  }
+
+  private beginTradeWait(targetId: number) {
+    this.clearTrade()
+    this.tradeTimer = setTimeout(
+      () => {
+        this.tradeTimer = null
+        if (this.disposed) return
+        const pending = this.state.pending
+        if (!pending || pending.kind !== 'coffee-break' || pending.step !== 'target-give') return
+        if (pending.targetId !== targetId) return
+        this.log(`⏳ ${this.player(targetId).name}의 교환 선택이 없어 자동으로 재료를 고릅니다.`, 'info')
+        this.resolveTrade(targetId)
+      },
+      this.speed === 0 ? 80 : 45000,
+    )
+  }
+
+  /** 그 플레이어의 요리에 가장 불리한(점수가 낮은) 재료 1장 */
+  private worstCard(playerId: number): TrayEntry | null {
+    const p = this.player(playerId)
+    if (p.tray.length === 0) return null
+    if (!p.dishId) return p.tray[0]
+    const dish = DISH_BY_ID[p.dishId]
+    return [...p.tray].sort((a, b) => ingredientValue(dish, a.name) - ingredientValue(dish, b.name))[0]
+  }
+
+  /** 교환이 끝난 뒤 원래 사용자의 턴(아이템 사용 단계)으로 복귀 */
+  private continueAfterTrade(actorId: number) {
+    if (this.state.stage !== 'turn' || this.state.turnPlayerId !== actorId) return
+    const actor = this.player(actorId)
+    if (actor.controller === 'ai') {
+      this.after(700, () => this.aiTurn(actorId))
+      return
+    }
+    if (actor.controller === 'remote') this.resetAfk(actorId)
+    else this.touch()
   }
 
   actPickRowCard(playerId: number, uid: number) {
@@ -812,7 +911,7 @@ export class GameEngine {
     const card = st.centerRow.find((c) => c.uid === uid)
     if (!card) return
     this.consumeItem(playerId, item)
-    card.seenByHuman = true
+    // 보드 위 카드는 뒷면을 유지하고, peek 모달로만 본인에게 보여준다
     st.peek = { playerId, dishId: '', kind: 'card', label: card.name }
     this.log(`🥄 ${this.player(playerId).name} → 맛보기 스푼으로 중앙 재료 1장을 확인했습니다.`, 'item')
     st.pending = null
@@ -858,10 +957,15 @@ export class GameEngine {
 
   /* ----- 아이템 효과 --------------------------------------------- */
 
-  private applyMsgBomb(actorId: number, targetId: number) {
+  private applyMsgBomb(actorId: number, targetId: number, uid: number) {
     const target = this.player(targetId)
-    target.msgBomb += 1
-    this.log(`💣 ${this.player(actorId).name} → ${target.name}의 요리에 MSG 폭발! (심사 마이너스 2배)`, 'item')
+    const entry = target.tray.find((t) => t.uid === uid)
+    if (!entry || !isSeasoningIngredient(entry.name)) return
+    entry.attached = [...entry.attached, 'msg-bomb']
+    this.log(
+      `💣 ${this.player(actorId).name} → ${target.name}의 ${entry.name}에 MSG 폭발! (심사 시 이 재료 −|점수|×2)`,
+      'item',
+    )
     if (target.controller === 'ai') this.say(targetId, pickQuip('bombed', this.random))
     this.touch()
   }
@@ -925,6 +1029,18 @@ export class GameEngine {
     this.touch()
   }
 
+  /** AI가 커피의 여유를 사용: 자기 재료를 내놓고 상대의 선택을 기다린다(사람) 또는 즉시 교환(AI) */
+  private beginAiTrade(actorId: number, targetId: number, ownUid: number) {
+    const target = this.player(targetId)
+    this.state.pending = { kind: 'coffee-break', step: 'target-give', actorId, targetId, ownUid }
+    if (target.controller === 'ai') {
+      this.resolveTrade(targetId)
+    } else {
+      this.beginTradeWait(targetId)
+      this.touch()
+    }
+  }
+
   private applySwap(actorId: number, targetId: number, mineUid: number, theirsUid: number) {
     const target = this.player(targetId)
     const actor = this.player(actorId)
@@ -977,6 +1093,8 @@ export class GameEngine {
     }
 
     const used = this.aiItemPhase(id)
+    // 커피의 여유로 상대(사람)의 선택을 기다리는 중이면 턴을 잠시 멈춘다
+    if (this.state.pending && this.state.pending.step === 'target-give') return
     if (!used && this.random() < 0.28) this.say(id, pickQuip('idle', this.random))
     else if (used) this.say(id, pickQuip('item', this.random))
 
@@ -1005,6 +1123,7 @@ export class GameEngine {
     const used: ItemKind[] = []
     let guard = 0
     while (used.length < 2 && guard < 6) {
+      if (this.state.pending) break
       guard += 1
       const plan = this.planItem(id, profile.aggression)
       if (!plan) break
@@ -1012,7 +1131,7 @@ export class GameEngine {
       if (!item) break
       this.consumeItem(id, item)
       used.push(plan.kind)
-      this.executeAiItem(id, plan.kind, plan.targetId, plan.uid, plan.uid2)
+      this.executeAiItem(id, plan.kind, plan.targetId, plan.uid)
     }
     return used.length > 0
   }
@@ -1061,24 +1180,21 @@ export class GameEngine {
       }
     }
 
-    if (kinds.has('coffee-break') && leaderDish && me.tray.length > 0 && leaderTray.length > 0 && this.random() < aggression * 0.8) {
+    if (kinds.has('coffee-break') && leader !== null && me.tray.length > 0 && leaderTray.length > 0 && this.random() < aggression * 0.8) {
       const worstMine = [...me.tray]
         .map((t) => ({ t, v: ingredientValue(dish, t.name) }))
         .sort((a, b) => a.v - b.v)[0]
-      const bestTheirs = [...leaderTray]
-        .map((t) => ({ t, v: ingredientValue(leaderDish, t.name) }))
-        .sort((a, b) => b.v - a.v)[0]
-      if (worstMine && bestTheirs && bestTheirs.v > Math.max(0, worstMine.v)) {
-        return { kind: 'coffee-break', targetId: leader!, uid: worstMine.t.uid, uid2: bestTheirs.t.uid }
-      }
+      // 상대가 자기 재료를 고르므로, 내 가장 나쁜 재료를 내놓고 리더와 교환을 시도한다
+      if (worstMine) return { kind: 'coffee-break', targetId: leader!, uid: worstMine.t.uid }
     }
 
     if (kinds.has('hygiene-inspection') && leader !== null && st.roundIndex >= 1 && this.random() < aggression) {
       return { kind: 'hygiene-inspection', targetId: leader }
     }
 
-    if (kinds.has('msg-bomb') && leader !== null && st.roundIndex >= 1 && this.random() < aggression * 0.9) {
-      return { kind: 'msg-bomb', targetId: leader }
+    if (kinds.has('msg-bomb') && st.roundIndex >= 1 && this.random() < aggression * 0.9) {
+      const bomb = this.pickBombTarget(id)
+      if (bomb) return { kind: 'msg-bomb', targetId: bomb.targetId, uid: bomb.uid }
     }
 
     if (kinds.has('tasting-spoon') && st.centerRow.length > 0 && !st.centerRow[0].seenByHuman) {
@@ -1090,7 +1206,7 @@ export class GameEngine {
     return null
   }
 
-  private executeAiItem(id: number, kind: ItemKind, targetId?: number, uid?: number, uid2?: number) {
+  private executeAiItem(id: number, kind: ItemKind, targetId?: number, uid?: number) {
     switch (kind) {
       case 'msg-plus':
         this.player(id).msgPlus += 1
@@ -1101,7 +1217,7 @@ export class GameEngine {
         if (uid) this.applyUltimate(id, uid)
         break
       case 'msg-bomb':
-        if (targetId !== undefined) this.applyMsgBomb(id, targetId)
+        if (targetId !== undefined && uid !== undefined) this.applyMsgBomb(id, targetId, uid)
         break
       case 'food-critic':
         if (targetId !== undefined) this.applyFoodCritic(id, targetId)
@@ -1116,7 +1232,7 @@ export class GameEngine {
         if (targetId !== undefined && uid) this.applySteal(id, targetId, uid)
         break
       case 'coffee-break':
-        if (targetId !== undefined && uid && uid2) this.applySwap(id, targetId, uid, uid2)
+        if (targetId !== undefined && uid !== undefined) this.beginAiTrade(id, targetId, uid)
         break
       case 'order-error':
         this.orderError(id)
@@ -1137,6 +1253,22 @@ export class GameEngine {
     const v = this.aiPeeked
     this.aiPeeked = null
     return v
+  }
+
+  /** MSG 폭발 대상: 상대 급식판에서 그 상대에게 가장 이득인 조미료 카드 1장 */
+  private pickBombTarget(actorId: number): { targetId: number; uid: number } | null {
+    let best: { targetId: number; uid: number; value: number } | null = null
+    for (const p of this.state.players) {
+      if (p.id === actorId || !p.dishId) continue
+      const dish = DISH_BY_ID[p.dishId]
+      for (const entry of p.tray) {
+        if (!isSeasoningIngredient(entry.name)) continue
+        if (entry.attached.includes('msg-bomb')) continue
+        const value = ingredientValue(dish, entry.name)
+        if (value > 0 && (!best || value > best.value)) best = { targetId: p.id, uid: entry.uid, value }
+      }
+    }
+    return best ? { targetId: best.targetId, uid: best.uid } : null
   }
 
   private leaderId(exceptId: number): number | null {
@@ -1242,19 +1374,23 @@ export class GameEngine {
       const counted = !seen.has(entry.name)
       if (counted) seen.add(entry.name)
       const value = ingredientValue(dish, entry.name)
+      // 궁합에 없는 재료는 1장당 −1점이 기본값
+      const raw = value === 0 ? -1 : value
       const doubled = entry.attached.includes('ultimate-recipe')
-      const finalValue = doubled ? value * 2 : value
+      const bombed = entry.attached.includes('msg-bomb')
+      let finalValue = doubled ? raw * 2 : raw
+      // MSG 폭발: 붙은 조미료 카드 점수를 무조건 −|점수|×2 (좋은 조미료 +5 → −10, 나쁜 −5 → −10, 무관 −1 → −2)
+      if (bombed) finalValue = -Math.abs(finalValue) * 2
       const flavor: ScoreRow['flavor'] = value > 0 ? 'good' : value < 0 ? 'bad' : 'none'
-      rows.push({ name: entry.name, value: finalValue, doubled, counted, flavor })
+      rows.push({ name: entry.name, value: finalValue, doubled, bombed, counted, flavor })
       if (!counted) continue
       if (flavor === 'good') goodCount += 1
       else if (flavor === 'bad') badCount += 1
       else unmatchedCount += 1
-      base += flavor === 'none' ? -1 : value
-      afterRecipe += flavor === 'none' ? -1 : finalValue
+      base += finalValue
+      afterRecipe += finalValue
     }
 
-    const afterBomb = p.msgBomb > 0 ? -Math.abs(afterRecipe) * 2 : afterRecipe
     const bonus = p.msgPlus * 3
     return {
       playerId: p.id,
@@ -1262,9 +1398,8 @@ export class GameEngine {
       rows,
       base,
       afterRecipe,
-      afterBomb,
       bonus,
-      total: afterBomb + bonus,
+      total: base + bonus,
       goodCount,
       badCount,
       unmatchedCount,

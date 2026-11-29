@@ -27,7 +27,6 @@ function placeholderState(myPlayerId: number, seats: SeatConfig[]): GameState {
       dishKnownByHuman: false,
       tokens: 0,
       msgPlus: 0,
-      msgBomb: 0,
       skipNextTurn: false,
       speech: null,
       setScore: null,
@@ -446,8 +445,8 @@ export function LobbyScreen({
         <div className="mt-4 flex items-center justify-center gap-3 opacity-70">
           <CatChef size={82} mood="wink" />
           <div className="max-w-xs text-[10.5px] leading-relaxed text-cocoa/60">
-            멀티플레이에서는 방장 브라우저가 게임을 진행하고, 각자 화면에는 자기 패와 공개 정보만 보입니다. 요리 카드는 심사
-            전까지 아무에게도 보이지 않아요.
+            멀티플레이에서는 방장 브라우저가 게임을 진행하고, 각자 화면에는 자기 패와 공개 정보만 보입니다. 요리 카드는 세트 시작
+            10초만 모두에게 공개되고, 그 뒤엔 내 요리만 항상 앞면으로 보입니다.
           </div>
         </div>
       </div>

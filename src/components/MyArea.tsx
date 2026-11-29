@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { ITEM_BY_ID } from '../data/gameData'
 import { useClient, useGameState } from '../game/store'
 import { DishCard, IngredientCard, ItemCard } from './cards'
+import { DishDetailModal } from './overlays'
 import { PlayerAvatar, TokenBadge } from './PlayerAvatar'
 import { CardIcon, PlateIcon } from './icons'
 
@@ -9,9 +11,11 @@ export function MyArea() {
   const client = useClient()
   const me = state.players[state.myPlayerId]
   const pending = state.pending
+  const [dishOpen, setDishOpen] = useState(false)
   const pickOwn = pending?.step === 'own-material'
   const myTurn = state.turnPlayerId === state.myPlayerId && state.turnStage === 'item'
   const canUseItem = myTurn && !pending && state.stage === 'turn'
+  const bombCount = me.tray.filter((t) => t.attached.includes('msg-bomb')).length
 
   return (
     <section className="space-y-2">
@@ -23,15 +27,23 @@ export function MyArea() {
               <span className="font-display text-[12px] text-cocoa-dark">나</span>
               <TokenBadge count={me.tokens} />
             </div>
-            <DishCard
-              dishId={me.dishId}
-              faceUp={state.dishesRevealed}
-              msgBomb={me.msgBomb}
-              msgPlus={me.msgPlus}
-              label="내 요리"
-            />
+            <div className="relative">
+              <DishCard
+                dishId={me.dishId}
+                faceUp={!!me.dishId}
+                msgBomb={bombCount}
+                msgPlus={me.msgPlus}
+                label="내 요리"
+                onClick={me.dishId ? () => setDishOpen(true) : undefined}
+              />
+              {me.dishId && (
+                <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-cocoa-dark/85 px-1.5 py-0.5 text-[8px] font-bold leading-none text-cream shadow">
+                  🔍 확대
+                </span>
+              )}
+            </div>
             <div className="mt-0.5 rounded bg-cocoa-dark/80 px-1 py-0.5 text-center text-[8px] font-bold text-cream/80">
-              {state.dishesRevealed ? '심사 중' : '기억으로 승부!'}
+              {state.dishesRevealed ? '심사 중 · 눌러서 확대' : '내 요리 · 눌러서 확대'}
             </div>
           </div>
 
@@ -42,7 +54,7 @@ export function MyArea() {
               {me.msgPlus > 0 && (
                 <span className="chip bg-gold text-[9px] text-cocoa-dark">MSG 추가 +{me.msgPlus * 3}</span>
               )}
-              {me.msgBomb > 0 && <span className="chip bg-wine text-[9px] text-white">MSG 폭발 ×{me.msgBomb}</span>}
+              {bombCount > 0 && <span className="chip bg-wine text-[9px] text-white">💣 MSG 폭발 ×{bombCount}</span>}
               {pickOwn && <span className="chip bg-gold text-[9px] text-cocoa-dark ring-pick">고를 재료를 클릭</span>}
             </div>
 
@@ -68,7 +80,9 @@ export function MyArea() {
                   selectable={pickOwn}
                   onClick={pickOwn ? () => client.pickOwnMaterial(entry.uid) : undefined}
                   className="anim-pop"
-                  title={`${entry.name}${entry.attached.length ? ' · 궁극의 레시피 적용' : ''}`}
+                  title={`${entry.name}${
+                    entry.attached.includes('ultimate-recipe') ? ' · 궁극의 레시피(×2)' : ''
+                  }${entry.attached.includes('msg-bomb') ? ' · MSG 폭발(−|점수|×2)' : ''}`}
                   // eslint-disable-next-line
                   data-index={i}
                 />
@@ -104,6 +118,12 @@ export function MyArea() {
           ))}
         </div>
       </div>
+
+      <DishDetailModal
+        dishId={dishOpen ? me.dishId : null}
+        onClose={() => setDishOpen(false)}
+        ownerName="내 요리"
+      />
     </section>
   )
 }

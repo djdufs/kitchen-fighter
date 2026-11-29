@@ -59,7 +59,6 @@ export interface PlayerState {
   dishKnownByHuman: boolean
   tokens: number
   msgPlus: number
-  msgBomb: number
   skipNextTurn: boolean
   speech: Speech | null
   setScore: number | null
@@ -79,7 +78,7 @@ export interface DiceState {
   rolling: boolean
 }
 
-export type PendingStep = 'target' | 'own-material' | 'target-material' | 'row-card'
+export type PendingStep = 'target' | 'own-material' | 'target-material' | 'row-card' | 'target-give'
 
 export interface PendingAction {
   kind: ItemKind
@@ -93,6 +92,8 @@ export interface ScoreRow {
   name: IngredientName
   value: number
   doubled: boolean
+  /** MSG 폭발이 붙은 재료 (−|점수|×2) */
+  bombed: boolean
   counted: boolean
   flavor: 'good' | 'bad' | 'none'
 }
@@ -103,7 +104,6 @@ export interface ScoreResult {
   rows: ScoreRow[]
   base: number
   afterRecipe: number
-  afterBomb: number
   bonus: number
   total: number
   goodCount: number

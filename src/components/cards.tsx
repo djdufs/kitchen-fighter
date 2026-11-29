@@ -54,15 +54,20 @@ export function IngredientCard({
       </div>
       {showBadge && attached.length > 0 && (
         <div className="absolute right-0 top-0 flex flex-col gap-0.5">
-          {attached.map((a, i) => (
-            <span
-              key={i}
-              className="rounded-bl-md bg-gold px-1 text-[8px] font-black leading-[13px] text-cocoa-dark shadow"
-              title={ITEM_BY_ID[a].name}
-            >
-              ×2
-            </span>
-          ))}
+          {attached.map((a, i) => {
+            const bomb = a === 'msg-bomb'
+            return (
+              <span
+                key={i}
+                className={`rounded-bl-md px-1 text-[8px] font-black leading-[13px] shadow ${
+                  bomb ? 'bg-wine text-white' : 'bg-gold text-cocoa-dark'
+                }`}
+                title={ITEM_BY_ID[a].name}
+              >
+                {bomb ? '💣' : '×2'}
+              </span>
+            )
+          })}
         </div>
       )}
     </Tag>

@@ -60,7 +60,7 @@ export function TitleScreen({
         </div>
 
         <p className="mx-auto mt-2 max-w-xl text-center text-[12px] leading-relaxed text-cocoa/75 sm:text-[13px]">
-          모두의 요리가 딱 <b>5초</b> 공개됩니다. 그 뒤엔 아무것도 보이지 않아요.
+          세트가 시작하면 모두의 요리가 딱 <b>10초</b> 공개됩니다. 그 뒤엔 상대 요리만 보이지 않아요 — 내 요리는 언제나 확인 가능.
           <br />
           정체 모를 재료를 가져오고, 떠넘기고, 아이템으로 흔들어 — 기억과 심리로 접시를 완성하세요.
         </p>
@@ -98,7 +98,7 @@ export function TitleScreen({
 
         <div className="mx-auto mt-5 grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
           {[
-            { t: '5초의 기억', d: '공개된 요리를 외워라' },
+            { t: '10초의 기억', d: '공개된 요리를 외워라' },
             { t: '32종 재료', d: '80장의 재료 카드' },
             { t: '10종 아이템', d: '30장의 방해 카드' },
             { t: '3세트 승부', d: '식기류 토큰 쟁탈전' },

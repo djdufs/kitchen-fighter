@@ -257,6 +257,11 @@ export function ingredientValue(dish: DishDef, ing: IngredientName): number {
   return 0
 }
 
+/** 조미료(양념) 재료인지 — MSG 폭발은 조미료 카드에만 올릴 수 있다 */
+export function isSeasoningIngredient(ing: IngredientName): boolean {
+  return INGREDIENT_BY_NAME[ing]?.isSeasoning === true
+}
+
 /* ------------------------------------------------------------------ */
 /* 아이템 카드 10종 / 30장                                             */
 /* ------------------------------------------------------------------ */
@@ -277,8 +282,9 @@ export const ITEMS: ItemDef[] = [
     count: 2,
     category: 'apply',
     tagline: 'MSG를 1kg 넣어버렸다. 1kg는 넘어버렸네!',
-    effect: '원하는 상대를 지목하여 가져온 요리 카드를 무조건 마이너스 2배 처리 합니다.',
-    short: '상대 요리를 마이너스 2배로',
+    effect:
+      '원하는 상대의 조미료 재료 카드 1장 위에 올려두며, 최종 심사 시 해당 조미료 카드 점수를 무조건 마이너스 2배 처리합니다.',
+    short: '상대 조미료 1장을 마이너스 2배로',
   },
   {
     id: 'msg-plus',
@@ -322,8 +328,8 @@ export const ITEMS: ItemDef[] = [
     count: 3,
     category: 'instant',
     tagline: '바쁜 하루의 카페 한 잔, 마실 사람만 마시면 되죠',
-    effect: '원하는 상대를 지목하여 서로 주고싶은 재료를 1개 교환합니다.',
-    short: '상대와 재료 1장 교환',
+    effect: '원하는 상대를 지목해 서로 줄 재료를 1장씩 고릅니다. 내가 고른 재료와 상대가 고른 재료가 맞바뀝니다.',
+    short: '상대와 재료 1:1 교환',
   },
   {
     id: 'expired-dispose',

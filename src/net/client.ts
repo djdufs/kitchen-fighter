@@ -18,6 +18,7 @@ export interface GameClient {
   pickOwnMaterial(uid: number): void
   pickTargetMaterial(uid: number): void
   pickRowCard(uid: number): void
+  tradeGive(uid: number): void
   cancel(): void
   closePeek(): void
   confirmDishes(): void
@@ -84,6 +85,9 @@ export class LocalClient implements GameClient {
   }
   pickRowCard(uid: number) {
     this.engine.actPickRowCard(this.myPlayerId, uid)
+  }
+  tradeGive(uid: number) {
+    this.engine.actTradeGive(this.myPlayerId, uid)
   }
   cancel() {
     this.engine.actCancel(this.myPlayerId)
@@ -199,6 +203,9 @@ export class HostClient extends LocalClient {
       case 'pickRow':
         this.engine.actPickRowCard(seatId, Number(msg.uid))
         break
+      case 'tradeGive':
+        this.engine.actTradeGive(seatId, Number(msg.uid))
+        break
       case 'cancel':
         this.engine.actCancel(seatId)
         break
@@ -295,6 +302,9 @@ export class RemoteClient implements GameClient {
   }
   pickRowCard(uid: number) {
     this.send('pickRow', { uid })
+  }
+  tradeGive(uid: number) {
+    this.send('tradeGive', { uid })
   }
   cancel() {
     this.send('cancel')
