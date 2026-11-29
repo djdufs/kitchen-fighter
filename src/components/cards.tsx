@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ITEM_BY_ID, type ItemKind } from '../data/gameData'
-import { dishImage, ingImage, itemImage } from '../game/assets'
+import { avatarImage, dishImage, ingImage, itemImage } from '../game/assets'
 import { ChefHat } from './mascot'
 
 /* ------------------------------------------------------------------ */
@@ -204,7 +204,12 @@ export function ItemCard({
       } ${disabled ? 'opacity-55 saturate-[0.85]' : ''} ${selectable ? 'ring-2 ring-gold ring-offset-1' : ''} ${className}`}
     >
       <div className="relative">
-        <img src={itemImage(kind)} alt={def.name} className="block aspect-square w-full object-cover" draggable={false} />
+        <img
+          src={avatarImage(kind) || itemImage(kind)}
+          alt={def.name}
+          className="block aspect-square w-full object-cover"
+          draggable={false}
+        />
         <span className={`absolute left-0 top-0 rounded-br-md px-1 text-[7px] font-bold leading-4 text-white ${catColor}`}>
           {def.category === 'instant' ? '일회성' : def.category === 'apply' ? '재료' : '가산'}
         </span>
